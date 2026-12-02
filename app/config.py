@@ -31,6 +31,26 @@ class Config:
             if origin.strip()
         ]
 
+        # File storage (RustFS or any S3-compatible store). Optional: without it, folders and message
+        # text work, and everything that needs a file answers 503.
+        # PUBLIC is the address browsers use (presigned URLs are signed for it). INTERNAL is what this
+        # service itself calls (HEAD and DELETE); it defaults to PUBLIC.
+        self.STORAGE_ENDPOINT_PUBLIC = os.environ.get("STORAGE_ENDPOINT_PUBLIC", "").rstrip("/")
+        self.STORAGE_ENDPOINT_INTERNAL = (
+            os.environ.get("STORAGE_ENDPOINT_INTERNAL", "").rstrip("/") or self.STORAGE_ENDPOINT_PUBLIC
+        )
+        self.STORAGE_ACCESS_KEY = os.environ.get("STORAGE_ACCESS_KEY", "")
+        self.STORAGE_SECRET_KEY = os.environ.get("STORAGE_SECRET_KEY", "")
+        self.STORAGE_REGION = os.environ.get("STORAGE_REGION", "us-east-1")  # S3 needs one; RustFS ignores it
+        self.STORAGE_BUCKET_ATTACHMENTS = os.environ.get("STORAGE_BUCKET_ATTACHMENTS", "attachments")
+
+        # Limits and lifetimes.
+        self.ATTACHMENT_MAX_BYTES = int(os.environ.get("ATTACHMENT_MAX_BYTES", str(25 * 1024 * 1024)))
+        self.CONVERSATION_QUOTA_BYTES = int(os.environ.get("CONVERSATION_QUOTA_BYTES", str(500 * 1024 * 1024)))
+        self.FOLDERS_PER_CONVERSATION = int(os.environ.get("FOLDERS_PER_CONVERSATION", "100"))
+        self.UPLOAD_URL_TTL_SECONDS = int(os.environ.get("UPLOAD_URL_TTL_SECONDS", "300"))
+        self.DOWNLOAD_URL_TTL_SECONDS = int(os.environ.get("DOWNLOAD_URL_TTL_SECONDS", "600"))
+
         # flask-smorest: OpenAPI spec at /openapi.json, Swagger UI at /docs
         self.API_TITLE = "Message Service"
         self.API_VERSION = "v1"

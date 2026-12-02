@@ -1,6 +1,8 @@
 alembic==1.20.1
 apispec==6.10.1
 blinker==1.9.0
+boto3==1.44.17
+botocore==1.44.17
 cffi==2.1.1
 click==8.5.1
 cryptography==50.0.2
@@ -13,6 +15,7 @@ gunicorn==27.0.1
 iniconfig==2.3.1
 itsdangerous==2.2.0
 Jinja2==3.1.6
+jmespath==1.1.0
 Mako==1.4.3
 MarkupSafe==3.0.4
 marshmallow==4.4.0
@@ -24,8 +27,12 @@ pycparser==3.12
 Pygments==2.21.0
 PyJWT==2.15.1
 pytest==9.2.0
+python-dateutil==2.9.0.post0
 python-dotenv==1.2.4
+s3transfer==0.19.3
+six==1.17.0
 SQLAlchemy==2.0.57
 typing_extensions==4.16.0
+urllib3==2.8.0
 webargs==8.7.1
 Werkzeug==3.1.9

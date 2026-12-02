@@ -1,10 +1,12 @@
 from sqlalchemy.exc import IntegrityError
 
+from app.attachment_types import message_kind
 from app.errors import ConflictError
 from app.extensions import db
 from app.models import ConversationMember, Message, OutboxEvent
 from app.repositories import conversation_repo, member_repo, message_repo, outbox_repo
 from app.schemas import MessageCreatedDataSchema
+from app.services import attachment_service
 
 
 def _already_sent(existing: Message, conversation_id) -> tuple[Message, bool]:
@@ -15,10 +17,11 @@ def _already_sent(existing: Message, conversation_id) -> tuple[Message, bool]:
 
 
 def send(membership: ConversationMember, data: dict) -> tuple[Message, bool]:
-    """Send a text message. Returns (message, created); created is False for a retried client_msg_id.
+    """Send a message with optional files. Returns (message, created); created is False for a retried client_msg_id.
 
-    One transaction: bump last_seq, insert the message, advance the sender's read position,
-    insert the outbox row, commit.
+    One transaction: bump last_seq, insert the message and its attachment rows, advance the sender's
+    read position, insert the outbox row, commit. The files were uploaded earlier (presigned URL); they
+    are checked against storage before the transaction starts, so the sequence lock is held briefly.
     """
     conversation_id = membership.conversation_id
     sender_id = membership.user_id
@@ -28,6 +31,9 @@ def send(membership: ConversationMember, data: dict) -> tuple[Message, bool]:
     if existing is not None:
         return _already_sent(existing, conversation_id)
 
+    items = data.get("attachments", [])
+    attachment_service.validate_for_message(membership, items)
+
     try:
         seq = conversation_repo.next_seq(conversation_id)
         message = message_repo.add(
@@ -36,10 +42,11 @@ def send(membership: ConversationMember, data: dict) -> tuple[Message, bool]:
                 seq=seq,
                 sender_id=sender_id,
                 client_msg_id=client_msg_id,
-                kind=data["kind"],
-                body=data["body"],
+                kind=message_kind([item["content_type"] for item in items]),
+                body=data.get("body"),
             )
         )
+        attachment_service.add_to_message(message, items)
         # The sender has obviously seen everything up to their own message.
         member_repo.advance_read(conversation_id, sender_id, seq)
         recipient_ids = [m.user_id for m in member_repo.list_active(conversation_id)]
@@ -55,6 +62,8 @@ def send(membership: ConversationMember, data: dict) -> tuple[Message, bool]:
         db.session.rollback()
         existing = message_repo.get_by_client_msg_id(sender_id, client_msg_id)
         if existing is None:
+            if items:  # no concurrent retry won, so a file was attached to another message at the same moment
+                raise ConflictError("A file was already attached to another message.") from None
             raise
         return _already_sent(existing, conversation_id)
     return message, True

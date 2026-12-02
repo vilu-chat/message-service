@@ -147,3 +147,78 @@ def send(client, as_user):
         )
 
     return _send
+
+
+# ---------------------------------------------------------------------------
+# Files, folders and fake object storage
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def storage(app, monkeypatch):
+    """Replaces the app's (unconfigured) storage with an in-memory fake for one test."""
+    from tests.fakes import FakeStorage
+
+    fake = FakeStorage()
+    monkeypatch.setitem(app.extensions, "storage", fake)
+    return fake
+
+
+@pytest.fixture
+def make_direct(client, as_user):
+    def _make(user=ANNA, other=BOB):
+        response = client.post(
+            "/api/v1/conversations/direct", json={"user_id": str(other)}, headers=as_user(user)
+        )
+        assert response.status_code in (200, 201)
+        return response.get_json()
+
+    return _make
+
+
+@pytest.fixture
+def upload(client, as_user, storage):
+    """upload(conversation_id, user, name, content_type, size) -> item for a message's `attachments`.
+
+    Does what the frontend does: ask for an upload URL, then PUT the file (the fake plays the browser).
+    """
+
+    def _upload(conversation_id, user=ANNA, name="photo.png", content_type="image/png", size=1000, **extra):
+        response = client.post(
+            f"/api/v1/conversations/{conversation_id}/attachments/upload-url",
+            json={"file_name": name, "content_type": content_type, "size_bytes": size},
+            headers=as_user(user),
+        )
+        assert response.status_code == 200, response.get_json()
+        key = response.get_json()["object_key"]
+        storage.put(key, size, content_type)
+        return {"object_key": key, "file_name": name, "content_type": content_type, "size_bytes": size, **extra}
+
+    return _upload
+
+
+@pytest.fixture
+def send_files(client, as_user):
+    """send_files(conversation_id, items, user=ANNA, body=None, client_msg_id=None) -> response"""
+
+    def _send(conversation_id, items, user=ANNA, body=None, client_msg_id=None):
+        payload = {"client_msg_id": str(client_msg_id or uuid.uuid4()), "attachments": items}
+        if body is not None:
+            payload["body"] = body
+        return client.post(
+            f"/api/v1/conversations/{conversation_id}/messages", json=payload, headers=as_user(user)
+        )
+
+    return _send
+
+
+@pytest.fixture
+def make_folder(client, as_user):
+    def _make(conversation_id, name="Docs", user=ANNA):
+        response = client.post(
+            f"/api/v1/conversations/{conversation_id}/folders", json={"name": name}, headers=as_user(user)
+        )
+        assert response.status_code == 201, response.get_json()
+        return response.get_json()
+
+    return _make

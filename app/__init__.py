@@ -7,6 +7,7 @@ from jwt import PyJWKClient
 from app.config import Config
 from app.errors import register_error_handlers
 from app.extensions import api, db, migrate
+from app.storage.s3 import Storage
 
 MIGRATIONS_DIR = Path(__file__).resolve().parent.parent / "migrations"
 
@@ -34,9 +35,12 @@ def create_app() -> Flask:
 
     # Fetches and caches the JWKS lazily (first token), and refetches once on an unknown kid.
     app.extensions["jwk_client"] = PyJWKClient(app.config["KEYCLOAK_JWKS_URL"])
+    app.extensions["storage"] = Storage(app.config)
 
     from app import models  # noqa: F401  (registers models with db.metadata)
+    from app.blueprints.attachments import blp as attachments_blp
     from app.blueprints.conversations import blp as conversations_blp
+    from app.blueprints.folders import blp as folders_blp
     from app.blueprints.health import blp as health_blp
     from app.blueprints.messages import blp as messages_blp
     from app.blueprints.read import blp as read_blp
@@ -45,5 +49,7 @@ def create_app() -> Flask:
     api.register_blueprint(conversations_blp)
     api.register_blueprint(messages_blp)
     api.register_blueprint(read_blp)
+    api.register_blueprint(folders_blp)
+    api.register_blueprint(attachments_blp)
 
     return app

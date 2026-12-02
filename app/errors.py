@@ -17,8 +17,24 @@ class InvalidRequestError(DomainError):
     status_code = 400
 
 
+class ForbiddenError(DomainError):
+    status_code = 403
+
+
+class NotFoundError(DomainError):
+    status_code = 404
+
+
 class ConflictError(DomainError):
     status_code = 409
+
+
+class PayloadTooLargeError(DomainError):
+    status_code = 413
+
+
+class StorageUnavailableError(DomainError):
+    status_code = 503
 
 
 def register_error_handlers(app) -> None:
