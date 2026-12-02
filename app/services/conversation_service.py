@@ -1,14 +1,11 @@
-import base64
-import binascii
-import json
 import uuid
-from datetime import datetime
 
 from sqlalchemy.exc import IntegrityError
 
 from app.errors import InvalidRequestError
 from app.extensions import db
 from app.models import Conversation, ConversationMember, OutboxEvent
+from app.pagination import decode_cursor, encode_cursor
 from app.repositories import conversation_repo, member_repo, message_repo, outbox_repo
 from app.schemas import ConversationCreatedDataSchema
 
@@ -31,22 +28,6 @@ def _add_created_event(conversation: Conversation, member_user_ids: list[uuid.UU
     outbox_repo.add(
         OutboxEvent(aggregate_id=conversation.id, event_type="conversation.created", payload=payload)
     )
-
-
-def _encode_cursor(updated_at: datetime, conversation_id: uuid.UUID) -> str:
-    raw = json.dumps([updated_at.isoformat(), str(conversation_id)])
-    return base64.urlsafe_b64encode(raw.encode()).decode()
-
-
-def _decode_cursor(cursor: str) -> tuple[datetime, uuid.UUID]:
-    try:
-        updated_at_text, id_text = json.loads(base64.urlsafe_b64decode(cursor.encode()))
-        updated_at = datetime.fromisoformat(updated_at_text)
-        if updated_at.tzinfo is None:
-            raise ValueError("naive timestamp")
-        return updated_at, uuid.UUID(id_text)
-    except (ValueError, TypeError, binascii.Error, UnicodeError):
-        raise InvalidRequestError("Invalid cursor.") from None
 
 
 def _details(conversation: Conversation) -> dict:
@@ -111,7 +92,7 @@ def get_details(conversation_id: uuid.UUID) -> dict:
 
 
 def list_mine(user_id: uuid.UUID, limit: int, cursor: str | None = None) -> dict:
-    after = _decode_cursor(cursor) if cursor else None
+    after = decode_cursor(cursor) if cursor else None
     rows = conversation_repo.list_for_user(user_id, limit + 1, after)
     has_more = len(rows) > limit
     rows = rows[:limit]
@@ -139,5 +120,5 @@ def list_mine(user_id: uuid.UUID, limit: int, cursor: str | None = None) -> dict
     last = rows[-1][0] if has_more else None
     return {
         "items": items,
-        "next_cursor": _encode_cursor(last.updated_at, last.id) if last else None,
+        "next_cursor": encode_cursor(last.updated_at, last.id) if last else None,
     }

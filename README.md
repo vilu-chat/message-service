@@ -1,8 +1,8 @@
 # message-service
 
 Flask service that owns conversations, membership, messages and read positions (see `../design.md`).
-First slice: direct and group conversations, sending and reading text messages, read positions,
-and the `message.created` outbox row. Layers: Blueprint → service (owns the commit) → repository.
+Direct and group conversations, sending and reading messages (text and files), read positions,
+folders for organizing a conversation's files, and the outbox rows. Layers: Blueprint → service (owns the commit) → repository.
 
 ## Run with Docker (from `vilu-chat/`)
 
@@ -33,9 +33,18 @@ Swagger UI: <http://localhost:8002/docs> (assets load from a CDN). Health: `/hea
 | POST | `` | Create a group: `{title, member_ids}`; the caller becomes admin |
 | GET | `` | My conversations with `last_message` and `unread_count`, newest activity first. Query: `limit` (default 30, max 100), `cursor`. Returns `{items, next_cursor}`. Each item also has `last_read_seq` (the caller's), `member_count` (active members, caller included) and `member_preview_ids` (up to 4 other active members, oldest join first; for a direct chat, the peer) |
 | GET | `/{id}` | Details and active members |
-| POST | `/{id}/messages` | `{client_msg_id, body}`; 201 when created, 200 when `client_msg_id` was already sent |
+| POST | `/{id}/messages` | `{client_msg_id, body?, attachments?}` (needs a body or at least one file, at most 10 files); 201 when created, 200 when `client_msg_id` was already sent. `kind` is derived: `text`, `image` (only inline images) or `file` |
 | GET | `/{id}/messages` | `after_seq` or `before_seq` (not both), `limit` (default 50, max 100); oldest first, with `has_more` |
 | PUT | `/{id}/read` | `{seq}`; `last_read_seq` only moves forward |
+| POST | `/{id}/attachments/upload-url` | `{file_name, content_type, size_bytes}`; returns a presigned PUT `upload_url`, the `object_key` and the `headers` to send |
+| GET | `/{id}/attachments/{attachment_id}` | One file with a fresh download `url` |
+| PATCH | `/{id}/attachments/{attachment_id}` | `{folder_id}`: put the file into a folder of this conversation, or `null` to take it out. Any member |
+| DELETE | `/{id}/attachments/{attachment_id}` | The file's owner or a group admin; 403 for others. 204 |
+| GET | `/{id}/folders` | All folders with `attachment_count`, ordered by name |
+| POST | `/{id}/folders` | `{name}`; any member. 409 when the name exists (ignoring case) |
+| PATCH | `/{id}/folders/{folder_id}` | `{name}`; any member |
+| DELETE | `/{id}/folders/{folder_id}` | Hard delete of an empty folder; 409 while it holds files. Any member |
+| GET | `/{id}/folders/{folder_id}/attachments` | The folder's files, newest first, with download URLs. Query: `limit`, `cursor` |
 
 Everything under `/{id}` returns 404 to callers who are not active members, whether or not the conversation exists.
 
@@ -48,11 +57,45 @@ A new conversation (group create, or a direct create that did not exist yet) wri
 The `message.created` outbox row has `aggregate_id` = the conversation ID and, as payload, `MessageCreatedDataSchema`:
 `{"message": {...}, "recipient_user_ids": [all active members, including the sender]}`.
 
+## Files and folders
+
+Files go straight between the browser and the object store; this service only hands out short-lived
+presigned URLs and keeps the metadata.
+
+1. `POST /{id}/attachments/upload-url` with the file's name, type and size. The caller must be a member. The
+   key in the answer is `attachments/<conversation_id>/<user_id>/<uuid>`: it is never derived from the file name.
+2. The browser `PUT`s the file to `upload_url` with the returned `headers` (the `Content-Type` is part of the signature).
+3. `POST /{id}/messages` with the files in `attachments`: `{object_key, file_name, content_type, size_bytes, width?, height?}`.
+   `width` and `height` are layout hints from the client (only for jpeg, png, gif and webp) and are not verified.
+
+Because the client sends `object_key`, nothing about it is trusted. Before the send transaction starts, each
+file must have a key this service issued to this user for this conversation, must not be attached anywhere yet,
+and the stored object must exist with the declared size and content type (a `HEAD` request to storage).
+
+- A file belongs to the message it was sent with, so its **owner** is that message's sender. Only the owner or a
+  group admin can delete it (direct chats have no admins). Deleting the last file of a message without text
+  soft-deletes the message; the stored object is removed after the commit, best effort.
+- **Folders** are flat labels, unique per conversation (case-insensitive). Any member can create, rename and delete
+  them and move files in and out. A folder with files in it cannot be deleted: the service answers 409, and a
+  foreign key makes the database refuse it too. Direct chats have folders as well.
+- Download URLs live `DOWNLOAD_URL_TTL_SECONDS` (default 600) and are never stored or put in events; fetch the
+  message or `GET .../attachments/{id}` again for a new one. Images are served inline, everything else as a download.
+- Limits (see `.env.example`): 25 MiB per file, 10 files per message, 500 MiB per conversation, 100 folders per conversation.
+- Without the `STORAGE_*` settings the service still runs: folders and text messages work, and upload-url or sending
+  files answers 503.
+
+Outbox rows: `message.created` now carries each file's metadata (no URLs), and deleting a file writes
+`attachment.deleted` with `{attachment_id, message_id, conversation_id, owner_id, deleted_by, message_deleted}`;
+`deleted_by` differs from `owner_id` when an admin removed someone else's file.
+
 ## Known limitations
 
 - **User IDs are not validated.** `POST /direct` and group creation accept any UUID. The Message Service
   does not call the User Service, so a conversation can contain a user that does not exist.
-- No member add/remove, renaming, editing or deleting messages, attachments, relay or consumers yet.
+- No member add/remove, renaming, editing or deleting messages, relay or consumers yet. When message deletion
+  arrives it must also delete the message's files (rows, then objects after the commit).
+- Uploads that are never attached to a message stay in storage; a cleanup job is not written yet.
+- The conversation quota is checked at upload-url and again at send, but two concurrent sends can still both pass it.
 
 ## Run outside Docker (Python 3.12)
 
