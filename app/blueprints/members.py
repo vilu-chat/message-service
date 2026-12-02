@@ -1,0 +1,31 @@
+from flask import g
+from flask.views import MethodView
+from flask_smorest import Blueprint
+
+from app.auth import require_auth, require_member
+from app.schemas import MemberRoleUpdateSchema, MemberSchema
+from app.services import membership_service
+
+blp = Blueprint("members", __name__, url_prefix="/api/v1/conversations", description="Members and roles")
+
+SECURITY = [{"bearerAuth": []}]
+
+
+@blp.route("/<uuid:conversation_id>/members/<uuid:user_id>")
+class MemberDetail(MethodView):
+    @require_auth
+    @require_member
+    @blp.doc(security=SECURITY)
+    @blp.arguments(MemberRoleUpdateSchema)
+    @blp.response(200, MemberSchema)
+    def patch(self, data, conversation_id, user_id):
+        """Promote an active member to admin. Only admins may (403); the caller stays admin."""
+        return membership_service.promote_to_admin(g.membership, user_id)
+
+    @require_auth
+    @require_member
+    @blp.doc(security=SECURITY)
+    @blp.response(204)
+    def delete(self, conversation_id, user_id):
+        """Leave a group (user_id must be yourself). 409 for the last admin while others remain; the last member leaving soft-deletes the group."""
+        membership_service.remove_member(g.membership, user_id)

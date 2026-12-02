@@ -263,6 +263,10 @@ class MemberSchema(Schema):
     joined_at = fields.DateTime(dump_only=True)
 
 
+class MemberRoleUpdateSchema(Schema):
+    role = fields.String(required=True, validate=validate.OneOf(["admin"]))
+
+
 class ConversationSchema(Schema):
     # Details: the conversation and its active members
     id = fields.UUID(dump_only=True)
@@ -298,3 +302,21 @@ class AttachmentDeletedDataSchema(Schema):
     owner_id = fields.UUID(required=True)  # who sent the message the file belonged to
     deleted_by = fields.UUID(required=True)  # differs from owner_id when a group admin removed it
     message_deleted = fields.Boolean(required=True)  # the last file of a text-less message went too
+
+
+# Events: the payload stored in outbox_events for conversation.member_removed
+class MemberRemovedDataSchema(Schema):
+    conversation_id = fields.UUID(required=True)
+    user_id = fields.UUID(required=True)
+    removed_by = fields.UUID(required=True)
+    conversation_deleted = fields.Boolean(required=True)
+    recipient_user_ids = fields.List(fields.UUID(), required=True)  # the remaining members and the one who left
+
+
+# Events: the payload stored in outbox_events for conversation.member_role_changed
+class MemberRoleChangedDataSchema(Schema):
+    conversation_id = fields.UUID(required=True)
+    user_id = fields.UUID(required=True)
+    role = fields.String(required=True)
+    changed_by = fields.UUID(required=True)
+    recipient_user_ids = fields.List(fields.UUID(), required=True)
