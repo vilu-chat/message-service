@@ -308,7 +308,7 @@ class AttachmentDeletedDataSchema(Schema):
 class MemberRemovedDataSchema(Schema):
     conversation_id = fields.UUID(required=True)
     user_id = fields.UUID(required=True)
-    removed_by = fields.UUID(required=True)
+    removed_by = fields.UUID(required=True)  # differs from user_id when an admin removed the member
     conversation_deleted = fields.Boolean(required=True)
     recipient_user_ids = fields.List(fields.UUID(), required=True)  # the remaining members and the one who left
 

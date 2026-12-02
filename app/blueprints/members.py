@@ -27,5 +27,5 @@ class MemberDetail(MethodView):
     @blp.doc(security=SECURITY)
     @blp.response(204)
     def delete(self, conversation_id, user_id):
-        """Leave a group (user_id must be yourself). 409 for the last admin while others remain; the last member leaving soft-deletes the group."""
+        """Leave a group (yourself) or, as an admin, remove a plain member. 409 for the last admin leaving while others remain; the last member leaving soft-deletes the group."""
         membership_service.remove_member(g.membership, user_id)

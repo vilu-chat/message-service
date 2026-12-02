@@ -121,9 +121,73 @@ def test_group_with_remaining_members_is_not_deleted(app, client, as_user, make_
         assert db.session.get(Conversation, group["id"]).deleted_at is None
 
 
-def test_cannot_remove_someone_else(client, as_user, make_group):
+def last_removed_event(app):
+    with app.app_context():
+        return db.session.scalars(
+            select(OutboxEvent).where(OutboxEvent.event_type == "conversation.member_removed").order_by(OutboxEvent.id.desc())
+        ).first()
+
+
+def test_admin_kicks_a_member(app, client, as_user, make_group):
+    group = make_group(owner=ANNA, members=(BOB, CECILIA))
+
+    assert leave(client, as_user, group["id"], user=ANNA, target=BOB).status_code == 204
+    assert client.get(f"{BASE}/{group['id']}", headers=as_user(BOB)).status_code == 404
+    assert client.get(BASE, headers=as_user(BOB)).get_json()["items"] == []
+    assert set(roles_of(client, as_user, group["id"])) == {str(ANNA), str(CECILIA)}
+
+    payload = last_removed_event(app).payload
+    assert payload["user_id"] == str(BOB)
+    assert payload["removed_by"] == str(ANNA)
+    assert payload["conversation_deleted"] is False
+    assert str(BOB) in payload["recipient_user_ids"]
+
+
+def test_member_cannot_kick(client, as_user, make_group):
+    group = make_group(owner=ANNA, members=(BOB, CECILIA))
+
+    assert leave(client, as_user, group["id"], user=BOB, target=CECILIA).status_code == 403
+    assert str(CECILIA) in roles_of(client, as_user, group["id"])
+
+
+def test_admin_cannot_kick_another_admin(client, as_user, make_group):
     group = make_group(owner=ANNA, members=(BOB,))
+    promote(client, as_user, group["id"], BOB)
+
     assert leave(client, as_user, group["id"], user=ANNA, target=BOB).status_code == 403
+    assert str(BOB) in roles_of(client, as_user, group["id"])
+
+
+def test_kicking_a_non_member_or_an_already_kicked_member_is_404(client, as_user, make_group):
+    group = make_group(owner=ANNA, members=(BOB,))
+
+    assert leave(client, as_user, group["id"], user=ANNA, target=DAVE).status_code == 404
+    assert leave(client, as_user, group["id"], user=ANNA, target=BOB).status_code == 204
+    assert leave(client, as_user, group["id"], user=ANNA, target=BOB).status_code == 404
+
+
+def test_cannot_kick_in_a_direct_conversation(client, as_user, make_direct):
+    direct = make_direct(ANNA, BOB)
+    assert leave(client, as_user, direct["id"], user=ANNA, target=BOB).status_code == 400
+
+
+def test_kicking_the_last_member_keeps_the_group_until_the_admin_leaves(app, client, as_user, make_group):
+    group = make_group(owner=ANNA, members=(BOB,))
+    leave(client, as_user, group["id"], user=ANNA, target=BOB)
+
+    with app.app_context():
+        assert db.session.get(Conversation, group["id"]).deleted_at is None
+    assert leave(client, as_user, group["id"], ANNA).status_code == 204
+    with app.app_context():
+        assert db.session.get(Conversation, group["id"]).deleted_at is not None
+
+
+def test_created_by_is_unchanged_after_a_kick(app, client, as_user, make_group):
+    group = make_group(owner=ANNA, members=(BOB,))
+    leave(client, as_user, group["id"], user=ANNA, target=BOB)
+
+    with app.app_context():
+        assert db.session.get(Conversation, group["id"]).created_by == ANNA
 
 
 def test_cannot_leave_a_direct_conversation(client, as_user, make_direct):

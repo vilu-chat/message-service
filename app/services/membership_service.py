@@ -62,9 +62,47 @@ def promote_to_admin(membership: ConversationMember, user_id: uuid.UUID) -> Conv
 
 
 def remove_member(membership: ConversationMember, user_id: uuid.UUID) -> None:
-    if user_id != membership.user_id:
-        raise ForbiddenError("You can only remove yourself from a conversation.")
-    _leave(membership)
+    if user_id == membership.user_id:
+        _leave(membership)
+    else:
+        _kick(membership, user_id)
+
+
+def _add_member_removed_event(
+    conversation_id: uuid.UUID,
+    user_id: uuid.UUID,
+    removed_by: uuid.UUID,
+    members_before_removal: list[ConversationMember],
+    conversation_deleted: bool,
+) -> None:
+    _add_event(
+        conversation_id,
+        "conversation.member_removed",
+        MemberRemovedDataSchema().dump(
+            {
+                "conversation_id": conversation_id,
+                "user_id": user_id,
+                "removed_by": removed_by,
+                "conversation_deleted": conversation_deleted,
+                "recipient_user_ids": [m.user_id for m in members_before_removal],
+            }
+        ),
+    )
+
+
+def _kick(membership: ConversationMember, user_id: uuid.UUID) -> None:
+    conversation = conversation_repo.get(membership.conversation_id)
+    _require_group(conversation)
+    members = member_repo.lock_active(conversation.id)
+    if _find_active(members, membership.user_id).role != "admin":
+        raise ForbiddenError("Only a group admin can remove members.")
+    kicked = _find_active(members, user_id)
+    if kicked.role == "admin":
+        raise ForbiddenError("Admins cannot be removed.")
+
+    kicked.left_at = datetime.now(timezone.utc)
+    _add_member_removed_event(conversation.id, kicked.user_id, membership.user_id, members, conversation_deleted=False)
+    db.session.commit()
 
 
 def _leave(membership: ConversationMember) -> None:
@@ -80,17 +118,7 @@ def _leave(membership: ConversationMember) -> None:
     leaver.left_at = now
     if not remaining:
         conversation.deleted_at = now
-    _add_event(
-        conversation.id,
-        "conversation.member_removed",
-        MemberRemovedDataSchema().dump(
-            {
-                "conversation_id": conversation.id,
-                "user_id": leaver.user_id,
-                "removed_by": leaver.user_id,
-                "conversation_deleted": not remaining,
-                "recipient_user_ids": [m.user_id for m in members],
-            }
-        ),
+    _add_member_removed_event(
+        conversation.id, leaver.user_id, leaver.user_id, members, conversation_deleted=not remaining
     )
     db.session.commit()
