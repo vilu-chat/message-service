@@ -3,12 +3,24 @@ from flask.views import MethodView
 from flask_smorest import Blueprint
 
 from app.auth import require_auth, require_member
-from app.schemas import MemberRoleUpdateSchema, MemberSchema
+from app.schemas import MemberAddSchema, MemberListSchema, MemberRoleUpdateSchema, MemberSchema
 from app.services import membership_service
 
 blp = Blueprint("members", __name__, url_prefix="/api/v1/conversations", description="Members and roles")
 
 SECURITY = [{"bearerAuth": []}]
+
+
+@blp.route("/<uuid:conversation_id>/members")
+class MemberCollection(MethodView):
+    @require_auth
+    @require_member
+    @blp.doc(security=SECURITY)
+    @blp.arguments(MemberAddSchema)
+    @blp.response(200, MemberListSchema)
+    def post(self, data, conversation_id):
+        """Add users to a group. Any member may; users who are already active are skipped. 409 above 100 members."""
+        return {"items": membership_service.add_members(g.membership, data["user_ids"])}
 
 
 @blp.route("/<uuid:conversation_id>/members/<uuid:user_id>")

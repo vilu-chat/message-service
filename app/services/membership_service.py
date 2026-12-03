@@ -5,7 +5,9 @@ from app.errors import ConflictError, ForbiddenError, InvalidRequestError, NotFo
 from app.extensions import db
 from app.models import Conversation, ConversationMember, OutboxEvent
 from app.repositories import conversation_repo, member_repo, outbox_repo
-from app.schemas import MemberRemovedDataSchema, MemberRoleChangedDataSchema
+from app.schemas import MemberAddedDataSchema, MemberRemovedDataSchema, MemberRoleChangedDataSchema
+
+MAX_GROUP_MEMBERS = 15
 
 
 def mark_read(membership: ConversationMember, seq: int) -> int:
@@ -27,7 +29,7 @@ def _find_active(members: list[ConversationMember], user_id: uuid.UUID) -> Conve
 
 def _require_group(conversation: Conversation) -> None:
     if conversation.type != "group":
-        raise InvalidRequestError("Only group conversations have admins and can be left.")
+        raise InvalidRequestError("Only group conversations support this.")
 
 
 def _add_event(conversation_id: uuid.UUID, event_type: str, payload: dict) -> None:
@@ -59,6 +61,54 @@ def promote_to_admin(membership: ConversationMember, user_id: uuid.UUID) -> Conv
         )
     db.session.commit()
     return promoted
+
+
+def add_members(membership: ConversationMember, user_ids: list[uuid.UUID]) -> list[ConversationMember]:
+    # Locked before the member rows, the same order as sending a message, to avoid deadlocks.
+    conversation = conversation_repo.lock(membership.conversation_id)
+    _require_group(conversation)
+    members = member_repo.lock_active(conversation.id)
+    if all(m.user_id != membership.user_id for m in members):
+        raise NotFoundError("Conversation not found")
+
+    active_ids = {m.user_id for m in members}
+    new_ids = [user_id for user_id in dict.fromkeys(user_ids) if user_id not in active_ids]
+    if not new_ids:
+        db.session.commit()
+        return []
+    if len(members) + len(new_ids) > MAX_GROUP_MEMBERS:
+        raise ConflictError(f"A group can have at most {MAX_GROUP_MEMBERS} members.")
+
+    added = _activate(conversation, new_ids)
+    _add_event(
+        conversation.id,
+        "conversation.member_added",
+        MemberAddedDataSchema().dump(
+            {
+                "conversation_id": conversation.id,
+                "user_ids": new_ids,
+                "added_by": membership.user_id,
+                "recipient_user_ids": [*(m.user_id for m in members), *new_ids],
+            }
+        ),
+    )
+    db.session.commit()
+    return added
+
+
+def _activate(conversation: Conversation, user_ids: list[uuid.UUID]) -> list[ConversationMember]:
+    former = {m.user_id: m for m in member_repo.get_including_left(conversation.id, user_ids)}
+    joined_at = datetime.now(timezone.utc)
+    activated = []
+    for user_id in user_ids:
+        member = former.get(user_id) or ConversationMember(conversation_id=conversation.id, user_id=user_id)
+        member.role = "member"
+        member.joined_at = joined_at
+        member.left_at = None
+        member.last_read_seq = conversation.last_seq
+        activated.append(member)
+    member_repo.add_all(activated)
+    return activated
 
 
 def remove_member(membership: ConversationMember, user_id: uuid.UUID) -> None:

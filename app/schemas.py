@@ -263,6 +263,14 @@ class MemberSchema(Schema):
     joined_at = fields.DateTime(dump_only=True)
 
 
+class MemberAddSchema(Schema):
+    user_ids = fields.List(fields.UUID(), required=True, validate=validate.Length(min=1, max=99))
+
+
+class MemberListSchema(Schema):
+    items = fields.List(fields.Nested(MemberSchema), dump_only=True)
+
+
 class MemberRoleUpdateSchema(Schema):
     role = fields.String(required=True, validate=validate.OneOf(["admin"]))
 
@@ -302,6 +310,14 @@ class AttachmentDeletedDataSchema(Schema):
     owner_id = fields.UUID(required=True)  # who sent the message the file belonged to
     deleted_by = fields.UUID(required=True)  # differs from owner_id when a group admin removed it
     message_deleted = fields.Boolean(required=True)  # the last file of a text-less message went too
+
+
+# Events: the payload stored in outbox_events for conversation.member_added
+class MemberAddedDataSchema(Schema):
+    conversation_id = fields.UUID(required=True)
+    user_ids = fields.List(fields.UUID(), required=True)
+    added_by = fields.UUID(required=True)
+    recipient_user_ids = fields.List(fields.UUID(), required=True)  # active members, the new ones included
 
 
 # Events: the payload stored in outbox_events for conversation.member_removed

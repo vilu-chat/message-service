@@ -43,6 +43,19 @@ def lock_active(conversation_id: uuid.UUID) -> list[ConversationMember]:
     )
 
 
+def get_including_left(conversation_id: uuid.UUID, user_ids: list[uuid.UUID]) -> list[ConversationMember]:
+    return list(
+        db.session.scalars(
+            select(ConversationMember)
+            .where(
+                ConversationMember.conversation_id == conversation_id,
+                ConversationMember.user_id.in_(user_ids),
+            )
+            .execution_options(populate_existing=True)
+        )
+    )
+
+
 def preview_for(
     conversation_ids: list[uuid.UUID], exclude_user_id: uuid.UUID, limit: int = 4
 ) -> dict[uuid.UUID, tuple[int, list[uuid.UUID]]]:

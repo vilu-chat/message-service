@@ -1,3 +1,5 @@
+import uuid
+
 from sqlalchemy import select
 
 from app.extensions import db
@@ -209,3 +211,93 @@ def test_created_by_never_changes(app, client, as_user, make_group):
     with app.app_context():
         assert db.session.get(Conversation, group["id"]).created_by == ANNA
     assert client.get(f"{BASE}/{group['id']}", headers=as_user(BOB)).get_json()["created_by"] == str(ANNA)
+
+
+def add(client, as_user, conversation_id, user_ids, caller=ANNA):
+    return client.post(
+        f"{BASE}/{conversation_id}/members",
+        json={"user_ids": [str(u) for u in user_ids]},
+        headers=as_user(caller),
+    )
+
+
+def added_events(app):
+    with app.app_context():
+        return list(
+            db.session.scalars(
+                select(OutboxEvent.payload).where(OutboxEvent.event_type == "conversation.member_added")
+            )
+        )
+
+
+def test_plain_member_can_add(app, client, as_user, make_group):
+    group = make_group(owner=ANNA, members=(BOB,))
+    response = add(client, as_user, group["id"], [DAVE], caller=BOB)
+
+    assert response.status_code == 200
+    assert [(m["user_id"], m["role"]) for m in response.get_json()["items"]] == [(str(DAVE), "member")]
+    assert roles_of(client, as_user, group["id"], viewer=DAVE)[str(DAVE)] == "member"
+    [payload] = added_events(app)
+    assert payload["user_ids"] == [str(DAVE)]
+    assert payload["added_by"] == str(BOB)
+    assert set(payload["recipient_user_ids"]) == {str(ANNA), str(BOB), str(DAVE)}
+
+
+def test_new_member_sees_history_with_nothing_unread(client, as_user, make_group, send):
+    group = make_group(owner=ANNA, members=(BOB,))
+    send(group["id"], body="before")
+    add(client, as_user, group["id"], [DAVE])
+
+    history = client.get(f"{BASE}/{group['id']}/messages", headers=as_user(DAVE)).get_json()
+    assert [m["body"] for m in history["items"]] == ["before"]
+    [summary] = client.get(BASE, headers=as_user(DAVE)).get_json()["items"]
+    assert summary["unread_count"] == 0
+
+
+def test_former_admin_returns_as_member(client, as_user, make_group):
+    group = make_group(owner=ANNA, members=(BOB,))
+    promote(client, as_user, group["id"], BOB)
+    leave(client, as_user, group["id"], BOB)
+
+    assert add(client, as_user, group["id"], [BOB]).status_code == 200
+    assert roles_of(client, as_user, group["id"])[str(BOB)] == "member"
+
+
+def test_kicked_member_can_be_added_again(client, as_user, make_group):
+    group = make_group(owner=ANNA, members=(BOB, CECILIA))
+    leave(client, as_user, group["id"], user=ANNA, target=BOB)
+
+    assert add(client, as_user, group["id"], [BOB], caller=CECILIA).status_code == 200
+    assert str(BOB) in roles_of(client, as_user, group["id"])
+
+
+def test_active_members_and_duplicates_are_skipped(app, client, as_user, make_group):
+    group = make_group(owner=ANNA, members=(BOB,))
+    response = add(client, as_user, group["id"], [ANNA, BOB, DAVE, DAVE])
+
+    assert [m["user_id"] for m in response.get_json()["items"]] == [str(DAVE)]
+    assert roles_of(client, as_user, group["id"])[str(ANNA)] == "admin"
+    assert add(client, as_user, group["id"], [DAVE]).get_json()["items"] == []
+    assert len(added_events(app)) == 1
+
+
+def test_non_member_cannot_add(client, as_user, make_group):
+    group = make_group(owner=ANNA, members=(BOB,))
+    assert add(client, as_user, group["id"], [DAVE], caller=DAVE).status_code == 404
+
+
+def test_cannot_add_to_a_direct_conversation(client, as_user, make_direct):
+    direct = make_direct(ANNA, BOB)
+    assert add(client, as_user, direct["id"], [DAVE]).status_code == 400
+
+
+def test_group_is_capped_at_100_members(client, as_user, make_group):
+    group = make_group(owner=ANNA, members=[uuid.uuid4() for _ in range(98)])
+
+    assert add(client, as_user, group["id"], [uuid.uuid4(), uuid.uuid4()]).status_code == 409
+    assert add(client, as_user, group["id"], [uuid.uuid4()]).status_code == 200
+
+
+def test_adding_nobody_is_invalid(client, as_user, make_group):
+    group = make_group(owner=ANNA, members=(BOB,))
+    assert add(client, as_user, group["id"], []).status_code == 422
