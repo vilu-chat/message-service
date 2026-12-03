@@ -3,11 +3,9 @@ from datetime import datetime, timezone
 
 from app.errors import ConflictError, ForbiddenError, InvalidRequestError, NotFoundError
 from app.extensions import db
-from app.models import Conversation, ConversationMember, OutboxEvent
+from app.models import MAX_GROUP_MEMBERS, Conversation, ConversationMember, OutboxEvent
 from app.repositories import conversation_repo, member_repo, outbox_repo
 from app.schemas import MemberAddedDataSchema, MemberRemovedDataSchema, MemberRoleChangedDataSchema
-
-MAX_GROUP_MEMBERS = 15
 
 
 def mark_read(membership: ConversationMember, seq: int) -> int:

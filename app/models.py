@@ -4,6 +4,9 @@ from sqlalchemy.dialects.postgresql import JSONB
 
 from app.extensions import db
 
+MAX_GROUP_MEMBERS = 15
+MAX_INVITED_MEMBERS = MAX_GROUP_MEMBERS - 1
+
 
 class Conversation(db.Model):
     __tablename__ = "conversations"

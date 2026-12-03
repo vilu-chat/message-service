@@ -291,11 +291,21 @@ def test_cannot_add_to_a_direct_conversation(client, as_user, make_direct):
     assert add(client, as_user, direct["id"], [DAVE]).status_code == 400
 
 
-def test_group_is_capped_at_100_members(client, as_user, make_group):
-    group = make_group(owner=ANNA, members=[uuid.uuid4() for _ in range(98)])
+def test_group_is_capped_at_15_members(client, as_user, make_group):
+    group = make_group(owner=ANNA, members=[uuid.uuid4() for _ in range(13)])
 
     assert add(client, as_user, group["id"], [uuid.uuid4(), uuid.uuid4()]).status_code == 409
     assert add(client, as_user, group["id"], [uuid.uuid4()]).status_code == 200
+    assert add(client, as_user, group["id"], [uuid.uuid4()]).status_code == 409
+
+
+def test_group_cannot_be_created_above_15_members(client, as_user):
+    response = client.post(
+        BASE,
+        json={"title": "Big", "member_ids": [str(uuid.uuid4()) for _ in range(15)]},
+        headers=as_user(ANNA),
+    )
+    assert response.status_code == 422
 
 
 def test_adding_nobody_is_invalid(client, as_user, make_group):

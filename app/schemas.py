@@ -9,6 +9,7 @@ from marshmallow import (
 )
 
 from app.attachment_types import is_inline_image
+from app.models import MAX_INVITED_MEMBERS
 from app.storage import get_storage
 
 MAX_ATTACHMENTS_PER_MESSAGE = 10
@@ -216,7 +217,7 @@ class MessagePageSchema(Schema):
 class GroupCreateSchema(Schema):
     title = fields.String(required=True, validate=validate.Length(min=1, max=100))
     member_ids = fields.List(
-        fields.UUID(), required=True, validate=validate.Length(min=1, max=99)
+        fields.UUID(), required=True, validate=validate.Length(min=1, max=MAX_INVITED_MEMBERS)
     )
 
 
@@ -264,7 +265,7 @@ class MemberSchema(Schema):
 
 
 class MemberAddSchema(Schema):
-    user_ids = fields.List(fields.UUID(), required=True, validate=validate.Length(min=1, max=99))
+    user_ids = fields.List(fields.UUID(), required=True, validate=validate.Length(min=1, max=MAX_INVITED_MEMBERS))
 
 
 class MemberListSchema(Schema):

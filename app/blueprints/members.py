@@ -19,7 +19,7 @@ class MemberCollection(MethodView):
     @blp.arguments(MemberAddSchema)
     @blp.response(200, MemberListSchema)
     def post(self, data, conversation_id):
-        """Add users to a group. Any member may; users who are already active are skipped. 409 above 100 members."""
+        """Add users to a group. Any member may; users who are already active are skipped. 409 when the group would exceed its member limit."""
         return {"items": membership_service.add_members(g.membership, data["user_ids"])}
 
 
