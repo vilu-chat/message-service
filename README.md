@@ -121,6 +121,17 @@ tests sign tokens with a generated RSA key and the JWKS lookup returns its publi
 pytest
 ```
 
+### Coverage
+
+Coverage is opt-in so plain `pytest` stays fast; settings are in `.coveragerc`.
+
+```bash
+pytest --cov                    # per-file summary with missing lines
+pytest --cov --cov-report=html  # browsable report at htmlcov/index.html
+```
+
+The report for `main` is published by CI to <https://vilu-chat.github.io/message-service/>.
+
 ## Configuration (environment variables)
 
 | Variable | Purpose |
