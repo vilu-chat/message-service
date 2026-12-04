@@ -1,0 +1,6 @@
+[run]
+source = app
+branch = true
+
+[report]
+show_missing = true

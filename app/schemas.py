@@ -9,6 +9,7 @@ from marshmallow import (
 )
 
 from app.attachment_types import is_inline_image
+from app.models import MAX_INVITED_MEMBERS
 from app.storage import get_storage
 
 MAX_ATTACHMENTS_PER_MESSAGE = 10
@@ -216,7 +217,7 @@ class MessagePageSchema(Schema):
 class GroupCreateSchema(Schema):
     title = fields.String(required=True, validate=validate.Length(min=1, max=100))
     member_ids = fields.List(
-        fields.UUID(), required=True, validate=validate.Length(min=1, max=99)
+        fields.UUID(), required=True, validate=validate.Length(min=1, max=MAX_INVITED_MEMBERS)
     )
 
 
@@ -263,6 +264,18 @@ class MemberSchema(Schema):
     joined_at = fields.DateTime(dump_only=True)
 
 
+class MemberAddSchema(Schema):
+    user_ids = fields.List(fields.UUID(), required=True, validate=validate.Length(min=1, max=MAX_INVITED_MEMBERS))
+
+
+class MemberListSchema(Schema):
+    items = fields.List(fields.Nested(MemberSchema), dump_only=True)
+
+
+class MemberRoleUpdateSchema(Schema):
+    role = fields.String(required=True, validate=validate.OneOf(["admin"]))
+
+
 class ConversationSchema(Schema):
     # Details: the conversation and its active members
     id = fields.UUID(dump_only=True)
@@ -298,3 +311,29 @@ class AttachmentDeletedDataSchema(Schema):
     owner_id = fields.UUID(required=True)  # who sent the message the file belonged to
     deleted_by = fields.UUID(required=True)  # differs from owner_id when a group admin removed it
     message_deleted = fields.Boolean(required=True)  # the last file of a text-less message went too
+
+
+# Events: the payload stored in outbox_events for conversation.member_added
+class MemberAddedDataSchema(Schema):
+    conversation_id = fields.UUID(required=True)
+    user_ids = fields.List(fields.UUID(), required=True)
+    added_by = fields.UUID(required=True)
+    recipient_user_ids = fields.List(fields.UUID(), required=True)  # active members, the new ones included
+
+
+# Events: the payload stored in outbox_events for conversation.member_removed
+class MemberRemovedDataSchema(Schema):
+    conversation_id = fields.UUID(required=True)
+    user_id = fields.UUID(required=True)
+    removed_by = fields.UUID(required=True)  # differs from user_id when an admin removed the member
+    conversation_deleted = fields.Boolean(required=True)
+    recipient_user_ids = fields.List(fields.UUID(), required=True)  # the remaining members and the one who left
+
+
+# Events: the payload stored in outbox_events for conversation.member_role_changed
+class MemberRoleChangedDataSchema(Schema):
+    conversation_id = fields.UUID(required=True)
+    user_id = fields.UUID(required=True)
+    role = fields.String(required=True)
+    changed_by = fields.UUID(required=True)
+    recipient_user_ids = fields.List(fields.UUID(), required=True)

@@ -42,6 +42,7 @@ def create_app() -> Flask:
     from app.blueprints.conversations import blp as conversations_blp
     from app.blueprints.folders import blp as folders_blp
     from app.blueprints.health import blp as health_blp
+    from app.blueprints.members import blp as members_blp
     from app.blueprints.messages import blp as messages_blp
     from app.blueprints.read import blp as read_blp
 
@@ -49,6 +50,7 @@ def create_app() -> Flask:
     api.register_blueprint(conversations_blp)
     api.register_blueprint(messages_blp)
     api.register_blueprint(read_blp)
+    api.register_blueprint(members_blp)
     api.register_blueprint(folders_blp)
     api.register_blueprint(attachments_blp)
 

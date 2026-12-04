@@ -11,6 +11,15 @@ def get(conversation_id: uuid.UUID) -> Conversation | None:
     return db.session.get(Conversation, conversation_id)
 
 
+def lock(conversation_id: uuid.UUID) -> Conversation:
+    return db.session.scalars(
+        select(Conversation)
+        .where(Conversation.id == conversation_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    ).one()
+
+
 def get_by_direct_key(direct_key: str) -> Conversation | None:
     return db.session.scalar(select(Conversation).where(Conversation.direct_key == direct_key))
 

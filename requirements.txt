@@ -20,6 +20,7 @@ Mako==1.4.3
 MarkupSafe==3.0.4
 marshmallow==4.4.0
 packaging==26.3
+pika==1.4.4
 pluggy==1.7.0
 psycopg[binary]==3.3.9
 psycopg-binary==3.3.9
@@ -36,3 +37,5 @@ typing_extensions==4.16.0
 urllib3==2.8.0
 webargs==8.7.1
 Werkzeug==3.1.9
+coverage==7.18.0
+pytest-cov==7.1.0

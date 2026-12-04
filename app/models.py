@@ -4,6 +4,9 @@ from sqlalchemy.dialects.postgresql import JSONB
 
 from app.extensions import db
 
+MAX_GROUP_MEMBERS = 15
+MAX_INVITED_MEMBERS = MAX_GROUP_MEMBERS - 1
+
 
 class Conversation(db.Model):
     __tablename__ = "conversations"
@@ -17,6 +20,7 @@ class Conversation(db.Model):
     last_seq = db.Column(db.BigInteger, default=0, server_default="0", nullable=False)
     created_at = db.Column(db.DateTime(timezone=True), server_default=db.func.now(), nullable=False)
     updated_at = db.Column(db.DateTime(timezone=True), server_default=db.func.now(), onupdate=db.func.now(), nullable=False,)
+    deleted_at = db.Column(db.DateTime(timezone=True), nullable=True)
 
     members = db.relationship("ConversationMember", back_populates="conversation", cascade="all, delete-orphan", passive_deletes=True,)
 

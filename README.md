@@ -30,9 +30,10 @@ Swagger UI: <http://localhost:8002/docs> (assets load from a CDN). Health: `/hea
 | Method | Path | Notes |
 | --- | --- | --- |
 | POST | `/direct` | `{user_id}`; 201 when created, 200 when it already existed |
-| POST | `` | Create a group: `{title, member_ids}`; the caller becomes admin |
+| POST | `` | Create a group: `{title, member_ids}` (at most 14, 15 members in total); the caller becomes admin |
 | GET | `` | My conversations with `last_message` and `unread_count`, newest activity first. Query: `limit` (default 30, max 100), `cursor`. Returns `{items, next_cursor}`. Each item also has `last_read_seq` (the caller's), `member_count` (active members, caller included) and `member_preview_ids` (up to 4 other active members, oldest join first; for a direct chat, the peer) |
 | GET | `/{id}` | Details and active members |
+| POST | `/{id}/members` | `{user_ids}`: any member adds users to a group; active members are skipped; returns `{items}` with those added; 409 above 15 members in total |
 | POST | `/{id}/messages` | `{client_msg_id, body?, attachments?}` (needs a body or at least one file, at most 10 files); 201 when created, 200 when `client_msg_id` was already sent. `kind` is derived: `text`, `image` (only inline images) or `file` |
 | GET | `/{id}/messages` | `after_seq` or `before_seq` (not both), `limit` (default 50, max 100); oldest first, with `has_more` |
 | PUT | `/{id}/read` | `{seq}`; `last_read_seq` only moves forward |
@@ -92,7 +93,7 @@ Outbox rows: `message.created` now carries each file's metadata (no URLs), and d
 
 - **User IDs are not validated.** `POST /direct` and group creation accept any UUID. The Message Service
   does not call the User Service, so a conversation can contain a user that does not exist.
-- No member add/remove, renaming, editing or deleting messages, relay or consumers yet. When message deletion
+- No renaming, editing or deleting messages, relay or consumers yet. When message deletion
   arrives it must also delete the message's files (rows, then objects after the commit).
 - Uploads that are never attached to a message stay in storage; a cleanup job is not written yet.
 - The conversation quota is checked at upload-url and again at send, but two concurrent sends can still both pass it.
@@ -119,6 +120,17 @@ tests sign tokens with a generated RSA key and the JWKS lookup returns its publi
 ```bash
 pytest
 ```
+
+### Coverage
+
+Coverage is opt-in so plain `pytest` stays fast; settings are in `.coveragerc`.
+
+```bash
+pytest --cov                    # per-file summary with missing lines
+pytest --cov --cov-report=html  # browsable report at htmlcov/index.html
+```
+
+The report for `main` is published by CI to <https://vilu-chat.github.io/message-service/>.
 
 ## Configuration (environment variables)
 
