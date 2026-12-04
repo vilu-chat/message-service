@@ -150,6 +150,15 @@ class Attachment(db.Model):
         return self.message.sender_id
 
 
+class DeletedUser(db.Model):
+    """Accounts that are permanently gone, from user.deleted. (left_at only means gone from one conversation.)"""
+
+    __tablename__ = "deleted_users"
+
+    user_id = db.Column(db.Uuid, primary_key=True)  # Keycloak sub, no FK
+    deleted_at = db.Column(db.DateTime(timezone=True), nullable=False)
+
+
 class OutboxEvent(db.Model):  # same shape in both services
     __tablename__ = "outbox_events"
     __table_args__ = (
