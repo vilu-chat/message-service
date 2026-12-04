@@ -15,6 +15,9 @@ class Config:
         self.SQLALCHEMY_DATABASE_URI = _required("SQLALCHEMY_DATABASE_URI")
         # Each gunicorn worker has its own pool (design: 3 + 2 overflow per worker).
         self.SQLALCHEMY_ENGINE_OPTIONS = {
+            # An unreachable database must fail quickly: the consumer cannot answer RabbitMQ's
+            # heartbeats while a connection attempt hangs.
+            "connect_args": {"connect_timeout": 10},
             "pool_size": int(os.environ.get("DB_POOL_SIZE", "3")),
             "max_overflow": int(os.environ.get("DB_MAX_OVERFLOW", "2")),
         }
@@ -50,6 +53,9 @@ class Config:
         self.FOLDERS_PER_CONVERSATION = int(os.environ.get("FOLDERS_PER_CONVERSATION", "100"))
         self.UPLOAD_URL_TTL_SECONDS = int(os.environ.get("UPLOAD_URL_TTL_SECONDS", "300"))
         self.DOWNLOAD_URL_TTL_SECONDS = int(os.environ.get("DOWNLOAD_URL_TTL_SECONDS", "600"))
+
+        # RabbitMQ. Only the consumer needs it: the web app never connects, so it starts and serves without it.
+        self.RABBITMQ_URL = os.environ.get("RABBITMQ_URL", "")
 
         # flask-smorest: OpenAPI spec at /openapi.json, Swagger UI at /docs
         self.API_TITLE = "Message Service"

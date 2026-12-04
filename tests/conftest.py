@@ -50,7 +50,7 @@ def reset_data(app):
     from app.extensions import db
 
     with app.app_context():
-        db.session.execute(text("TRUNCATE TABLE conversations, outbox_events RESTART IDENTITY CASCADE"))
+        db.session.execute(text("TRUNCATE TABLE conversations, outbox_events, deleted_users RESTART IDENTITY CASCADE"))
         db.session.commit()
 
 

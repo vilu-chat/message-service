@@ -1,4 +1,5 @@
 from marshmallow import (
+    EXCLUDE,
     Schema,
     ValidationError,
     fields,
@@ -337,3 +338,23 @@ class MemberRoleChangedDataSchema(Schema):
     role = fields.String(required=True)
     changed_by = fields.UUID(required=True)
     recipient_user_ids = fields.List(fields.UUID(), required=True)
+
+
+# Events consumed from RabbitMQ (docs/events.md). Unknown fields are ignored.
+class EventEnvelopeSchema(Schema):
+    class Meta:
+        unknown = EXCLUDE
+
+    id = fields.UUID(required=True)
+    type = fields.String(required=True)
+    version = fields.Integer(required=True, strict=True)
+    occurred_at = fields.AwareDateTime(required=True)
+    data = fields.Dict(required=True)
+
+
+class UserDeletedDataSchema(Schema):
+    class Meta:
+        unknown = EXCLUDE
+
+    user_id = fields.UUID(required=True)
+    deleted_at = fields.AwareDateTime(required=True)

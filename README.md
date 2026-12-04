@@ -58,6 +58,24 @@ A new conversation (group create, or a direct create that did not exist yet) wri
 The `message.created` outbox row has `aggregate_id` = the conversation ID and, as payload, `MessageCreatedDataSchema`:
 `{"message": {...}, "recipient_user_ids": [all active members, including the sender]}`.
 
+## Consumer
+
+A separate process from the same image applies `user.deleted` from the User Service (`docs/events.md` has the
+queue names). In compose it is the `message-service-consumer` service:
+
+```bash
+python -m app.events.consumers
+```
+
+In one transaction it records the account in `deleted_users` and sets `left_at` on all its memberships. Where it
+was a group's only admin, the longest-standing other member is promoted, and a group with nobody left is
+soft-deleted. Messages, files and folders are kept. It writes `conversation.member_role_changed` and
+`conversation.member_removed` outbox rows (the latter for direct chats too). Applying an event twice changes nothing.
+
+A message is acknowledged only after the commit. Invalid events and unknown versions are dead-lettered at once,
+and an event that keeps failing unexpectedly after 5 attempts. While the database or RabbitMQ is unavailable the
+consumer waits and retries. The web app itself never connects to RabbitMQ.
+
 ## Files and folders
 
 Files go straight between the browser and the object store; this service only hands out short-lived
@@ -93,7 +111,7 @@ Outbox rows: `message.created` now carries each file's metadata (no URLs), and d
 
 - **User IDs are not validated.** `POST /direct` and group creation accept any UUID. The Message Service
   does not call the User Service, so a conversation can contain a user that does not exist.
-- No renaming, editing or deleting messages, relay or consumers yet. When message deletion
+- No renaming, editing or deleting messages, or relay yet. When message deletion
   arrives it must also delete the message's files (rows, then objects after the commit).
 - Uploads that are never attached to a message stay in storage; a cleanup job is not written yet.
 - The conversation quota is checked at upload-url and again at send, but two concurrent sends can still both pass it.
@@ -121,6 +139,15 @@ tests sign tokens with a generated RSA key and the JWKS lookup returns its publi
 pytest
 ```
 
+Some consumer tests also need RabbitMQ and are skipped unless `TEST_RABBITMQ_URL` is set. They delete the queues, so
+they use their own virtual host. Create it once, from `vilu-chat/`:
+
+```bash
+docker compose up -d --wait rabbitmq
+docker compose exec rabbitmq rabbitmqctl add_vhost message_service_test
+docker compose exec rabbitmq rabbitmqctl set_permissions -p message_service_test vilu_chat '.*' '.*' '.*'
+```
+
 ### Coverage
 
 Coverage is opt-in so plain `pytest` stays fast; settings are in `.coveragerc`.
@@ -137,6 +164,8 @@ The report for `main` is published by CI to <https://vilu-chat.github.io/message
 | Variable | Purpose |
 | --- | --- |
 | `SQLALCHEMY_DATABASE_URI` | Database URL (role `message_svc`, database `message_service`) |
+| `RABBITMQ_URL` | Consumer only |
+| `TEST_RABBITMQ_URL` | Tests only, optional |
 | `KEYCLOAK_ISSUER` | Compared as a string with the token's `iss` |
 | `KEYCLOAK_JWKS_URL` | Where the signing keys are fetched |
 | `KEYCLOAK_AUDIENCE` | Expected `aud` |
