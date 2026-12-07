@@ -1,11 +1,12 @@
 import uuid
 from datetime import datetime, timezone
 
-from app.errors import ConflictError, ForbiddenError, InvalidRequestError, NotFoundError
+from app.errors import ConflictError, ForbiddenError, InvalidRequestError, NotFoundError, UserDeletedError
 from app.extensions import db
 from app.models import MAX_GROUP_MEMBERS, Conversation, ConversationMember, OutboxEvent
-from app.repositories import conversation_repo, member_repo, outbox_repo
+from app.repositories import conversation_repo, deleted_user_repo, member_repo, outbox_repo
 from app.schemas import MemberAddedDataSchema, MemberRemovedDataSchema, MemberRoleChangedDataSchema
+from app.services import deleted_user_service
 
 
 def mark_read(membership: ConversationMember, seq: int) -> int:
@@ -43,25 +44,33 @@ def promote_to_admin(membership: ConversationMember, user_id: uuid.UUID) -> Conv
 
     promoted = _find_active(members, user_id)
     if promoted.role != "admin":
-        promoted.role = "admin"
-        _add_event(
-            conversation.id,
-            "conversation.member_role_changed",
-            MemberRoleChangedDataSchema().dump(
-                {
-                    "conversation_id": conversation.id,
-                    "user_id": user_id,
-                    "role": "admin",
-                    "changed_by": membership.user_id,
-                    "recipient_user_ids": [m.user_id for m in members],
-                }
-            ),
-        )
+        _make_admin(conversation.id, promoted, membership.user_id, members)
     db.session.commit()
     return promoted
 
 
+def _make_admin(
+    conversation_id: uuid.UUID, member: ConversationMember, changed_by: uuid.UUID, members: list[ConversationMember]
+) -> None:
+    member.role = "admin"
+    _add_event(
+        conversation_id,
+        "conversation.member_role_changed",
+        MemberRoleChangedDataSchema().dump(
+            {
+                "conversation_id": conversation_id,
+                "user_id": member.user_id,
+                "role": "admin",
+                "changed_by": changed_by,
+                "recipient_user_ids": [m.user_id for m in members],
+            }
+        ),
+    )
+
+
 def add_members(membership: ConversationMember, user_ids: list[uuid.UUID]) -> list[ConversationMember]:
+    if deleted_user_service.lock_and_find_deleted(user_ids):
+        raise UserDeletedError()
     # Locked before the member rows, the same order as sending a message, to avoid deadlocks.
     conversation = conversation_repo.lock(membership.conversation_id)
     _require_group(conversation)
@@ -169,4 +178,33 @@ def _leave(membership: ConversationMember) -> None:
     _add_member_removed_event(
         conversation.id, leaver.user_id, leaver.user_id, members, conversation_deleted=not remaining
     )
+    db.session.commit()
+
+
+def remove_deleted_user(user_id: uuid.UUID, deleted_at: datetime) -> None:
+    """Apply user.deleted: record the account as gone and end all its memberships. Safe to repeat.
+
+    Unlike leaving, this cannot be refused: a group's only admin is replaced by the longest-standing
+    other member, and a group with nobody left is soft-deleted. Messages, files and folders stay.
+    """
+    deleted_user_repo.lock_user(user_id)
+    deleted_user_repo.add_if_missing(user_id, deleted_at)
+    now = datetime.now(timezone.utc)
+    for conversation_id in member_repo.active_conversation_ids(user_id):
+        # The conversation before its member rows, the same order as sending a message.
+        conversation = conversation_repo.lock(conversation_id)
+        members = member_repo.lock_active(conversation.id)
+        leaver = next((m for m in members if m.user_id == user_id), None)
+        if leaver is None:  # left or was removed since the list was read
+            continue
+        others = [m for m in members if m is not leaver]
+        group_emptied = conversation.type == "group" and not others
+        if conversation.type == "group" and leaver.role == "admin" and others:
+            if not any(m.role == "admin" for m in others):
+                successor = min(others, key=lambda m: (m.joined_at, m.user_id))
+                _make_admin(conversation.id, successor, user_id, members)
+        leaver.left_at = now
+        if group_emptied:
+            conversation.deleted_at = now
+        _add_member_removed_event(conversation.id, user_id, user_id, members, conversation_deleted=group_emptied)
     db.session.commit()

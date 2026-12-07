@@ -43,6 +43,17 @@ def lock_active(conversation_id: uuid.UUID) -> list[ConversationMember]:
     )
 
 
+def active_conversation_ids(user_id: uuid.UUID) -> list[uuid.UUID]:
+    """In id order, so that locking them one by one cannot deadlock against another such loop."""
+    return list(
+        db.session.scalars(
+            select(ConversationMember.conversation_id)
+            .where(ConversationMember.user_id == user_id, ConversationMember.left_at.is_(None))
+            .order_by(ConversationMember.conversation_id)
+        )
+    )
+
+
 def get_including_left(conversation_id: uuid.UUID, user_ids: list[uuid.UUID]) -> list[ConversationMember]:
     return list(
         db.session.scalars(

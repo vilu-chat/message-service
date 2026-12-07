@@ -1,4 +1,5 @@
 from marshmallow import (
+    EXCLUDE,
     Schema,
     ValidationError,
     fields,
@@ -246,6 +247,9 @@ class ConversationSummarySchema(Schema):
     # Up to 4 active members other than the caller, oldest join first: names a direct chat
     # (its only entry is the peer) and draws a group avatar without fetching the details.
     member_preview_ids = fields.List(fields.UUID(), dump_only=True)
+    # Direct chats only (null and false for groups): the peer, also after they deleted their account.
+    recipient_id = fields.UUID(allow_none=True, dump_only=True)
+    recipient_deleted = fields.Boolean(dump_only=True)  # true: the chat is read-only
 
 
 class ConversationListArgsSchema(Schema):
@@ -286,6 +290,8 @@ class ConversationSchema(Schema):
     created_at = fields.DateTime(dump_only=True)
     updated_at = fields.DateTime(dump_only=True)
     members = fields.List(fields.Nested(MemberSchema), dump_only=True)
+    recipient_id = fields.UUID(allow_none=True, dump_only=True)  # as in the list
+    recipient_deleted = fields.Boolean(dump_only=True)
 
 
 # Events: the payload stored in outbox_events for message.created
@@ -337,3 +343,23 @@ class MemberRoleChangedDataSchema(Schema):
     role = fields.String(required=True)
     changed_by = fields.UUID(required=True)
     recipient_user_ids = fields.List(fields.UUID(), required=True)
+
+
+# Events consumed from RabbitMQ (docs/events.md). Unknown fields are ignored.
+class EventEnvelopeSchema(Schema):
+    class Meta:
+        unknown = EXCLUDE
+
+    id = fields.UUID(required=True)
+    type = fields.String(required=True)
+    version = fields.Integer(required=True, strict=True)
+    occurred_at = fields.AwareDateTime(required=True)
+    data = fields.Dict(required=True)
+
+
+class UserDeletedDataSchema(Schema):
+    class Meta:
+        unknown = EXCLUDE
+
+    user_id = fields.UUID(required=True)
+    deleted_at = fields.AwareDateTime(required=True)
