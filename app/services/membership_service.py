@@ -1,11 +1,12 @@
 import uuid
 from datetime import datetime, timezone
 
-from app.errors import ConflictError, ForbiddenError, InvalidRequestError, NotFoundError
+from app.errors import ConflictError, ForbiddenError, InvalidRequestError, NotFoundError, UserDeletedError
 from app.extensions import db
 from app.models import MAX_GROUP_MEMBERS, Conversation, ConversationMember, OutboxEvent
 from app.repositories import conversation_repo, deleted_user_repo, member_repo, outbox_repo
 from app.schemas import MemberAddedDataSchema, MemberRemovedDataSchema, MemberRoleChangedDataSchema
+from app.services import deleted_user_service
 
 
 def mark_read(membership: ConversationMember, seq: int) -> int:
@@ -68,6 +69,8 @@ def _make_admin(
 
 
 def add_members(membership: ConversationMember, user_ids: list[uuid.UUID]) -> list[ConversationMember]:
+    if deleted_user_service.lock_and_find_deleted(user_ids):
+        raise UserDeletedError()
     # Locked before the member rows, the same order as sending a message, to avoid deadlocks.
     conversation = conversation_repo.lock(membership.conversation_id)
     _require_group(conversation)

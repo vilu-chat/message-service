@@ -24,7 +24,7 @@ class UploadUrl(MethodView):
     @blp.arguments(AttachmentUploadRequestSchema)
     @blp.response(200, AttachmentUploadSchema)
     def post(self, data, conversation_id):
-        """A presigned PUT URL for one file. Upload with the returned headers, then send a message with the object_key."""
+        """A presigned PUT URL for one file. Upload with the returned headers, then send a message with the object_key. 409 recipient_deleted in a direct chat with a deleted user."""
         return attachment_service.request_upload(g.membership, data)
 
 

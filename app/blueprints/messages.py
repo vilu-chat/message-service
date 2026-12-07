@@ -35,6 +35,6 @@ class Messages(MethodView):
     @blp.arguments(MessageCreateSchema)
     @blp.response(201, MessageSchema)
     def post(self, data, conversation_id):
-        """Send a message. Idempotent on client_msg_id (201 when created, 200 when it already existed)."""
+        """Send a message. Idempotent on client_msg_id (201 when created, 200 when it already existed). 409 recipient_deleted in a direct chat with a deleted user."""
         message, created = message_service.send(g.membership, data)
         return message, 201 if created else 200

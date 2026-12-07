@@ -6,7 +6,7 @@ from app.extensions import db
 from app.models import ConversationMember, Message, OutboxEvent
 from app.repositories import conversation_repo, member_repo, message_repo, outbox_repo
 from app.schemas import MessageCreatedDataSchema
-from app.services import attachment_service
+from app.services import attachment_service, deleted_user_service
 
 
 def _already_sent(existing: Message, conversation_id) -> tuple[Message, bool]:
@@ -36,6 +36,9 @@ def send(membership: ConversationMember, data: dict) -> tuple[Message, bool]:
 
     try:
         seq = conversation_repo.next_seq(conversation_id)
+        # Checked while holding the conversation's row lock, which the user.deleted consumer also
+        # takes, so no message slips in while a deletion is being applied.
+        deleted_user_service.require_recipient(conversation_id, sender_id)
         message = message_repo.add(
             Message(
                 conversation_id=conversation_id,

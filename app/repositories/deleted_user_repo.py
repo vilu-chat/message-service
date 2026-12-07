@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.dialects.postgresql import insert
 
 from app.extensions import db
@@ -21,3 +21,10 @@ def add_if_missing(user_id: uuid.UUID, deleted_at: datetime) -> None:
     db.session.execute(
         insert(DeletedUser).values(user_id=user_id, deleted_at=deleted_at).on_conflict_do_nothing()
     )
+
+
+def which_deleted(user_ids: list[uuid.UUID]) -> set[uuid.UUID]:
+    """Those of the given users whose account is recorded as deleted."""
+    if not user_ids:
+        return set()
+    return set(db.session.scalars(select(DeletedUser.user_id).where(DeletedUser.user_id.in_(user_ids))))

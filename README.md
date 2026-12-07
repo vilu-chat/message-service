@@ -29,15 +29,15 @@ Swagger UI: <http://localhost:8002/docs> (assets load from a CDN). Health: `/hea
 
 | Method | Path | Notes |
 | --- | --- | --- |
-| POST | `/direct` | `{user_id}`; 201 when created, 200 when it already existed |
-| POST | `` | Create a group: `{title, member_ids}` (at most 14, 15 members in total); the caller becomes admin |
-| GET | `` | My conversations with `last_message` and `unread_count`, newest activity first. Query: `limit` (default 30, max 100), `cursor`. Returns `{items, next_cursor}`. Each item also has `last_read_seq` (the caller's), `member_count` (active members, caller included) and `member_preview_ids` (up to 4 other active members, oldest join first; for a direct chat, the peer) |
-| GET | `/{id}` | Details and active members |
-| POST | `/{id}/members` | `{user_ids}`: any member adds users to a group; active members are skipped; returns `{items}` with those added; 409 above 15 members in total |
-| POST | `/{id}/messages` | `{client_msg_id, body?, attachments?}` (needs a body or at least one file, at most 10 files); 201 when created, 200 when `client_msg_id` was already sent. `kind` is derived: `text`, `image` (only inline images) or `file` |
+| POST | `/direct` | `{user_id}`; 201 when created, 200 when it already existed. 404 instead of creating a chat with a deleted user |
+| POST | `` | Create a group: `{title, member_ids}` (at most 14, 15 members in total); the caller becomes admin. 409 `user_deleted` |
+| GET | `` | My conversations with `last_message` and `unread_count`, newest activity first. Query: `limit` (default 30, max 100), `cursor`. Returns `{items, next_cursor}`. Each item also has `last_read_seq` (the caller's), `member_count` (active members, caller included) and `member_preview_ids` (up to 4 other active members, oldest join first; for a direct chat, the peer), plus `recipient_id` and `recipient_deleted` |
+| GET | `/{id}` | Details and active members, plus `recipient_id` and `recipient_deleted` |
+| POST | `/{id}/members` | `{user_ids}`: any member adds users to a group; active members are skipped; returns `{items}` with those added; 409 above 15 members in total, 409 `user_deleted` |
+| POST | `/{id}/messages` | `{client_msg_id, body?, attachments?}` (needs a body or at least one file, at most 10 files); 201 when created, 200 when `client_msg_id` was already sent. `kind` is derived: `text`, `image` (only inline images) or `file`. 409 `recipient_deleted` |
 | GET | `/{id}/messages` | `after_seq` or `before_seq` (not both), `limit` (default 50, max 100); oldest first, with `has_more` |
 | PUT | `/{id}/read` | `{seq}`; `last_read_seq` only moves forward |
-| POST | `/{id}/attachments/upload-url` | `{file_name, content_type, size_bytes}`; returns a presigned PUT `upload_url`, the `object_key` and the `headers` to send |
+| POST | `/{id}/attachments/upload-url` | `{file_name, content_type, size_bytes}`; returns a presigned PUT `upload_url`, the `object_key` and the `headers` to send. 409 `recipient_deleted` |
 | GET | `/{id}/attachments/{attachment_id}` | One file with a fresh download `url` |
 | PATCH | `/{id}/attachments/{attachment_id}` | `{folder_id}`: put the file into a folder of this conversation, or `null` to take it out. Any member |
 | DELETE | `/{id}/attachments/{attachment_id}` | The file's owner or a group admin; 403 for others. 204 |
@@ -75,6 +75,19 @@ soft-deleted. Messages, files and folders are kept. It writes `conversation.memb
 A message is acknowledged only after the commit. Invalid events and unknown versions are dead-lettered at once,
 and an event that keeps failing unexpectedly after 5 attempts. While the database or RabbitMQ is unavailable the
 consumer waits and retries. The web app itself never connects to RabbitMQ.
+
+## Deleted users
+
+Once the consumer has applied `user.deleted`:
+
+- A direct chat with that user is read-only. History and downloads work; sending and `upload-url` return 409 with
+  `error_code: "recipient_deleted"`. Retrying a message that was already stored still returns it with 200.
+- Creating a group with that user, or adding them to one, returns 409 with `error_code: "user_deleted"`.
+- `POST /direct` returns an existing chat with 200, and 404 rather than creating one.
+- Direct chats carry `recipient_id` (the peer, who is no longer in `members` or `member_preview_ids`) and
+  `recipient_deleted`. Groups have `null` and `false`.
+
+The deleted user's access token stays valid for up to 5 minutes, and what they do in that time is not blocked.
 
 ## Files and folders
 

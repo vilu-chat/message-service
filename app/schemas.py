@@ -247,6 +247,9 @@ class ConversationSummarySchema(Schema):
     # Up to 4 active members other than the caller, oldest join first: names a direct chat
     # (its only entry is the peer) and draws a group avatar without fetching the details.
     member_preview_ids = fields.List(fields.UUID(), dump_only=True)
+    # Direct chats only (null and false for groups): the peer, also after they deleted their account.
+    recipient_id = fields.UUID(allow_none=True, dump_only=True)
+    recipient_deleted = fields.Boolean(dump_only=True)  # true: the chat is read-only
 
 
 class ConversationListArgsSchema(Schema):
@@ -287,6 +290,8 @@ class ConversationSchema(Schema):
     created_at = fields.DateTime(dump_only=True)
     updated_at = fields.DateTime(dump_only=True)
     members = fields.List(fields.Nested(MemberSchema), dump_only=True)
+    recipient_id = fields.UUID(allow_none=True, dump_only=True)  # as in the list
+    recipient_deleted = fields.Boolean(dump_only=True)
 
 
 # Events: the payload stored in outbox_events for message.created

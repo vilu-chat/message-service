@@ -18,6 +18,7 @@ from app.extensions import db
 from app.models import Attachment, ConversationMember, Message, OutboxEvent
 from app.repositories import attachment_repo, folder_repo, outbox_repo
 from app.schemas import AttachmentDeletedDataSchema
+from app.services import deleted_user_service
 from app.storage import get_storage
 from app.storage.s3 import StorageError
 
@@ -43,6 +44,7 @@ def _check_quota(conversation_id: uuid.UUID, new_bytes: int) -> None:
 
 def request_upload(membership: ConversationMember, data: dict) -> dict:
     """A presigned PUT for one file. Nothing is stored yet: the file counts once it is sent in a message."""
+    deleted_user_service.require_recipient(membership.conversation_id, membership.user_id)
     storage = get_storage()
     _check_size(data["size_bytes"], data["file_name"])
     _check_quota(membership.conversation_id, data["size_bytes"])

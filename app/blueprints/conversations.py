@@ -34,7 +34,7 @@ class Conversations(MethodView):
     @blp.arguments(GroupCreateSchema)
     @blp.response(201, ConversationSchema)
     def post(self, data):
-        """Create a group; the caller becomes its admin."""
+        """Create a group; the caller becomes its admin. 409 user_deleted when a member has deleted their account."""
         return conversation_service.create_group(g.current_user_id, data["title"], data["member_ids"])
 
 
@@ -45,7 +45,7 @@ class Direct(MethodView):
     @blp.arguments(DirectCreateSchema)
     @blp.response(200, ConversationSchema)
     def post(self, data):
-        """Get or create the direct conversation with a user (201 when created, 200 when it existed)."""
+        """Get or create the direct conversation with a user (201 when created, 200 when it existed). 404 instead of creating one with a deleted user."""
         conversation, created = conversation_service.get_or_create_direct(
             g.current_user_id, data["user_id"]
         )
@@ -59,4 +59,4 @@ class ConversationDetail(MethodView):
     @blp.doc(security=SECURITY)
     @blp.response(200, ConversationSchema)
     def get(self, conversation_id):
-        return conversation_service.get_details(conversation_id)
+        return conversation_service.get_details(conversation_id, g.current_user_id)
