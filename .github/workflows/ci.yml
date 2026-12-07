@@ -92,3 +92,31 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  update-deployment:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: build-and-push
+    runs-on: ubuntu-latest
+    permissions: {}
+    concurrency: update-deployment
+    env:
+      VALUES_FILE: environments/prod/message-service.yaml
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: vilu-chat/deployment
+          ssh-key: ${{ secrets.DEPLOYMENT_DEPLOY_KEY }}
+      - name: Pin the image built from this commit
+        run: |
+          tag="sha-${GITHUB_SHA::7}"
+          yq -i ".image.tag = \"$tag\"" "$VALUES_FILE"
+          git diff --quiet && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "${{ github.event.repository.name }}: deploy $tag"
+          # another service may have pushed a tag bump in the meantime
+          for attempt in 1 2 3; do
+            git pull --rebase && git push && exit 0
+            sleep 5
+          done
+          exit 1
