@@ -30,8 +30,24 @@ jobs:
           --health-interval 5s
           --health-timeout 3s
           --health-retries 10
+
+      rabbitmq:
+        image: rabbitmq:4.4.1-management-alpine
+        env:
+          RABBITMQ_DEFAULT_USER: ci
+          RABBITMQ_DEFAULT_PASS: ci
+          RABBITMQ_DEFAULT_VHOST: message_service_test
+        ports:
+          - 5672:5672
+        options: >-
+          --health-cmd "rabbitmq-diagnostics -q check_port_connectivity"
+          --health-interval 10s
+          --health-timeout 10s
+          --health-retries 10
+          --health-start-period 30s
     env:
       TEST_DATABASE_URL: postgresql+psycopg://ci:ci@localhost:5432/message_service_test
+      TEST_RABBITMQ_URL: amqp://ci:ci@localhost:5672/message_service_test
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
