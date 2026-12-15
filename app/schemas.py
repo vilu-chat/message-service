@@ -297,7 +297,9 @@ class ConversationSchema(Schema):
 # Events: the payload stored in outbox_events for message.created
 class MessageCreatedDataSchema(Schema):
     message = fields.Nested(MessageMetaSchema, required=True)
-    recipient_user_ids = fields.List(fields.UUID(), required=True)  # active members
+    recipient_user_ids = fields.List(fields.UUID(), required=True)  # active members, the sender included
+    conversation_type = fields.String(required=True)  # direct or group
+    conversation_title = fields.String(allow_none=True)  # None for a direct conversation
 
 
 # Events: the payload stored in outbox_events for conversation.created
@@ -307,6 +309,7 @@ class ConversationCreatedDataSchema(Schema):
     title = fields.String(allow_none=True)
     created_by = fields.UUID(required=True)
     member_user_ids = fields.List(fields.UUID(), required=True)
+    recipient_user_ids = fields.List(fields.UUID(), required=True)  # the same users as member_user_ids
 
 
 # Events: the payload stored in outbox_events for attachment.deleted
@@ -317,6 +320,7 @@ class AttachmentDeletedDataSchema(Schema):
     owner_id = fields.UUID(required=True)  # who sent the message the file belonged to
     deleted_by = fields.UUID(required=True)  # differs from owner_id when a group admin removed it
     message_deleted = fields.Boolean(required=True)  # the last file of a text-less message went too
+    recipient_user_ids = fields.List(fields.UUID(), required=True)  # active members
 
 
 # Events: the payload stored in outbox_events for conversation.member_added

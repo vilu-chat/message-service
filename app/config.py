@@ -54,8 +54,10 @@ class Config:
         self.UPLOAD_URL_TTL_SECONDS = int(os.environ.get("UPLOAD_URL_TTL_SECONDS", "300"))
         self.DOWNLOAD_URL_TTL_SECONDS = int(os.environ.get("DOWNLOAD_URL_TTL_SECONDS", "600"))
 
-        # RabbitMQ. Only the consumer needs it: the web app never connects, so it starts and serves without it.
+        # RabbitMQ. Only the consumer and the relay need it: the web app never connects, so it starts and
+        # serves without it.
         self.RABBITMQ_URL = os.environ.get("RABBITMQ_URL", "")
+        self.RELAY_POLL_INTERVAL_SECONDS = float(os.environ.get("RELAY_POLL_INTERVAL_SECONDS", "1"))
 
         # flask-smorest: OpenAPI spec at /openapi.json, Swagger UI at /docs
         self.API_TITLE = "Message Service"

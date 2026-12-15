@@ -16,7 +16,7 @@ from app.errors import (
 )
 from app.extensions import db
 from app.models import Attachment, ConversationMember, Message, OutboxEvent
-from app.repositories import attachment_repo, folder_repo, outbox_repo
+from app.repositories import attachment_repo, folder_repo, member_repo, outbox_repo
 from app.schemas import AttachmentDeletedDataSchema
 from app.services import deleted_user_service
 from app.storage import get_storage
@@ -176,6 +176,7 @@ def delete(membership: ConversationMember, attachment_id: uuid.UUID) -> None:
             "owner_id": owner_id,
             "deleted_by": membership.user_id,
             "message_deleted": message_deleted,
+            "recipient_user_ids": [m.user_id for m in member_repo.list_active(message.conversation_id)],
         }
     )
     outbox_repo.add(

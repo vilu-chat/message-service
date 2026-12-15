@@ -24,6 +24,7 @@ def _add_created_event(conversation: Conversation, member_user_ids: list[uuid.UU
             "title": conversation.title,
             "created_by": conversation.created_by,
             "member_user_ids": member_user_ids,
+            "recipient_user_ids": member_user_ids,
         }
     )
     outbox_repo.add(

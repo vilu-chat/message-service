@@ -104,10 +104,26 @@ def test_outbox_payload_has_message_and_recipients(app, client, as_user, make_gr
     assert event.event_type == "message.created"
     assert str(event.aggregate_id) == group["id"]
     assert event.published_at is None
-    assert set(event.payload) == {"message", "recipient_user_ids"}
+    assert set(event.payload) == {"message", "recipient_user_ids", "conversation_type", "conversation_title"}
+    assert event.payload["conversation_type"] == "group"
+    assert event.payload["conversation_title"] == "Team"
     assert set(event.payload["recipient_user_ids"]) == {str(ANNA), str(BOB), str(CECILIA)}
     assert len(event.payload["recipient_user_ids"]) == 3
     assert event.payload["message"] == message
+
+
+def test_outbox_payload_of_a_direct_conversation_has_no_title(app, client, as_user, make_direct):
+    direct = make_direct(ANNA, BOB)
+    client.post(
+        f"{BASE}/{direct['id']}/messages",
+        json={"client_msg_id": str(uuid.uuid4()), "body": "hi"},
+        headers=as_user(ANNA),
+    )
+
+    (event,) = outbox_rows(app)
+    assert event.payload["conversation_type"] == "direct"
+    assert event.payload["conversation_title"] is None
+    assert set(event.payload["recipient_user_ids"]) == {str(ANNA), str(BOB)}
 
 
 def test_outbox_recipients_exclude_members_who_left(app, client, as_user, make_group):

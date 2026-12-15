@@ -56,7 +56,23 @@ A new conversation (group create, or a direct create that did not exist yet) wri
 `{conversation_id, type, title, created_by, member_user_ids}`.
 
 The `message.created` outbox row has `aggregate_id` = the conversation ID and, as payload, `MessageCreatedDataSchema`:
-`{"message": {...}, "recipient_user_ids": [all active members, including the sender]}`.
+`{"message": {...}, "recipient_user_ids": [all active members, including the sender], "conversation_type": "direct"|"group",
+"conversation_title": str|null}`.
+
+## Relay
+
+A separate process from the same image publishes the outbox rows to RabbitMQ (`docs/events.md` lists the event types
+and payloads). Run exactly one. In compose it is the `message-service-relay` service:
+
+```bash
+python -m app.events.relay
+```
+
+It publishes the oldest unpublished row, waits for the broker's confirm, then marks the row published, so delivery is
+at least once and consumers deduplicate on the event `id`. These are real-time events: they are published without
+`mandatory`, so with no queue bound the broker discards them and the relay moves on, instead of delivering stale
+events to a consumer that starts later. While the database or RabbitMQ is unavailable the relay waits and retries; the
+web app never waits for it. Migration `0005` marked the rows written before the relay existed as published.
 
 ## Consumer
 
@@ -124,7 +140,7 @@ Outbox rows: `message.created` now carries each file's metadata (no URLs), and d
 
 - **User IDs are not validated.** `POST /direct` and group creation accept any UUID. The Message Service
   does not call the User Service, so a conversation can contain a user that does not exist.
-- No renaming, editing or deleting messages, or relay yet. When message deletion
+- No renaming, editing or deleting messages. When message deletion
   arrives it must also delete the message's files (rows, then objects after the commit).
 - Uploads that are never attached to a message stay in storage; a cleanup job is not written yet.
 - The conversation quota is checked at upload-url and again at send, but two concurrent sends can still both pass it.
@@ -152,7 +168,7 @@ tests sign tokens with a generated RSA key and the JWKS lookup returns its publi
 pytest
 ```
 
-Some consumer tests also need RabbitMQ and are skipped unless `TEST_RABBITMQ_URL` is set. They delete the queues, so
+Some consumer and relay tests also need RabbitMQ and are skipped unless `TEST_RABBITMQ_URL` is set. They delete the queues, so
 they use their own virtual host. Create it once, from `vilu-chat/`:
 
 ```bash
@@ -177,7 +193,8 @@ The report for `main` is published by CI to <https://vilu-chat.github.io/message
 | Variable | Purpose |
 | --- | --- |
 | `SQLALCHEMY_DATABASE_URI` | Database URL (role `message_svc`, database `message_service`) |
-| `RABBITMQ_URL` | Consumer only |
+| `RABBITMQ_URL` | Consumer and relay only |
+| `RELAY_POLL_INTERVAL_SECONDS` | Relay only, default `1` |
 | `TEST_RABBITMQ_URL` | Tests only, optional |
 | `KEYCLOAK_ISSUER` | Compared as a string with the token's `iss` |
 | `KEYCLOAK_JWKS_URL` | Where the signing keys are fetched |

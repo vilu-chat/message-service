@@ -156,6 +156,7 @@ def test_the_owner_can_delete_a_file(app, client, as_user, make_group, storage, 
     assert client.get(file_url(group["id"], attachment["id"]), headers=as_user(BOB)).status_code == 404
     (event,) = outbox(app, "attachment.deleted")
     assert event.payload["owner_id"] == str(BOB) and event.payload["deleted_by"] == str(BOB)
+    assert set(event.payload["recipient_user_ids"]) == {str(ANNA), str(BOB), str(CECILIA)}
 
 
 def storage_key(app, attachment_id):

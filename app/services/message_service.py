@@ -53,8 +53,14 @@ def send(membership: ConversationMember, data: dict) -> tuple[Message, bool]:
         # The sender has obviously seen everything up to their own message.
         member_repo.advance_read(conversation_id, sender_id, seq)
         recipient_ids = [m.user_id for m in member_repo.list_active(conversation_id)]
+        conversation = membership.conversation
         payload = MessageCreatedDataSchema().dump(
-            {"message": message, "recipient_user_ids": recipient_ids}
+            {
+                "message": message,
+                "recipient_user_ids": recipient_ids,
+                "conversation_type": conversation.type,
+                "conversation_title": conversation.title,
+            }
         )
         outbox_repo.add(
             OutboxEvent(aggregate_id=conversation_id, event_type="message.created", payload=payload)
