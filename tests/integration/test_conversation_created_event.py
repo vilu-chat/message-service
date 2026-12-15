@@ -25,13 +25,16 @@ def test_group_create_writes_one_event(app, client, as_user):
     (event,) = events(app)
     assert str(event.aggregate_id) == group["id"]
     assert event.published_at is None
-    assert set(event.payload) == {"conversation_id", "type", "title", "created_by", "member_user_ids"}
+    assert set(event.payload) == {
+        "conversation_id", "type", "title", "created_by", "member_user_ids", "recipient_user_ids"
+    }
     assert event.payload["conversation_id"] == group["id"]
     assert event.payload["type"] == "group"
     assert event.payload["title"] == "Team"
     assert event.payload["created_by"] == str(ANNA)
     assert set(event.payload["member_user_ids"]) == {str(ANNA), str(BOB), str(CECILIA)}
     assert len(event.payload["member_user_ids"]) == 3
+    assert event.payload["recipient_user_ids"] == event.payload["member_user_ids"]
 
 
 def test_direct_create_writes_one_event_and_repeats_write_none(app, client, as_user):
@@ -45,6 +48,7 @@ def test_direct_create_writes_one_event_and_repeats_write_none(app, client, as_u
     assert event.payload["title"] is None
     assert event.payload["created_by"] == str(ANNA)
     assert set(event.payload["member_user_ids"]) == {str(ANNA), str(BOB)}
+    assert event.payload["recipient_user_ids"] == event.payload["member_user_ids"]
 
 
 def test_rejected_requests_write_no_event(app, client, as_user):

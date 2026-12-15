@@ -1,14 +1,28 @@
-"""Reading messages from RabbitMQ (docs/events.md)."""
+"""Building the messages this service publishes and reading the ones it consumes (docs/events.md)."""
 import json
 import uuid
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 
 from marshmallow import ValidationError
 
+from app.models import OutboxEvent
 from app.schemas import EventEnvelopeSchema, UserDeletedDataSchema
 
 USER_DELETED = "user.deleted"
+
+
+def build(event: OutboxEvent, version: int) -> dict:
+    """The message published for an outbox row."""
+    return EventEnvelopeSchema().dump(
+        {
+            "id": event.event_id,
+            "type": event.event_type,
+            "version": version,
+            "occurred_at": event.created_at.astimezone(timezone.utc),
+            "data": event.payload,
+        }
+    )
 
 
 class InvalidEvent(Exception):

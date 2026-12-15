@@ -51,3 +51,23 @@ def test_reads_a_user_deleted_event_and_ignores_unknown_fields():
 def test_rejects_what_can_never_be_processed(body):
     with pytest.raises(envelope.InvalidEvent):
         envelope.parse_user_deleted(body)
+
+
+def test_build_follows_the_contract():
+    from datetime import timedelta
+
+    from app.models import OutboxEvent
+
+    event_id = uuid.uuid4()
+    data = {"recipient_user_ids": [USER_ID], "conversation_type": "direct", "conversation_title": None}
+    # The database returns timestamps in its own time zone, for example Europe/Stockholm in Kubernetes.
+    created_at = datetime(2026, 12, 15, 10, 30, tzinfo=timezone(timedelta(hours=1)))
+    event = OutboxEvent(event_id=event_id, event_type="message.created", payload=data, created_at=created_at)
+
+    assert envelope.build(event, 1) == {
+        "id": str(event_id),
+        "type": "message.created",
+        "version": 1,
+        "occurred_at": "2026-12-15T09:30:00+00:00",
+        "data": data,
+    }
