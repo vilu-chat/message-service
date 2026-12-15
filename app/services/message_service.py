@@ -16,7 +16,23 @@ def _already_sent(existing: Message, conversation_id) -> tuple[Message, bool]:
     return existing, False
 
 
-def send(membership: ConversationMember, data: dict) -> tuple[Message, bool]:
+SENDER_NAME_MAX_LENGTH = 64
+
+
+def sender_name_from(claims: dict) -> str | None:
+    """The sender's name for message.created, from the validated token and never from the request.
+
+    The `name` claim, else `preferred_username`, trimmed and cut to 64 characters; None when neither is a
+    non-empty string. It is the name when the token was issued, so a rename shows up after the next refresh.
+    """
+    for claim in ("name", "preferred_username"):
+        value = claims.get(claim)
+        if isinstance(value, str) and value.strip():
+            return value.strip()[:SENDER_NAME_MAX_LENGTH]
+    return None
+
+
+def send(membership: ConversationMember, data: dict, sender_name: str | None = None) -> tuple[Message, bool]:
     """Send a message with optional files. Returns (message, created); created is False for a retried client_msg_id.
 
     One transaction: bump last_seq, insert the message and its attachment rows, advance the sender's
@@ -58,6 +74,7 @@ def send(membership: ConversationMember, data: dict) -> tuple[Message, bool]:
             {
                 "message": message,
                 "recipient_user_ids": recipient_ids,
+                "sender_name": sender_name,
                 "conversation_type": conversation.type,
                 "conversation_title": conversation.title,
             }

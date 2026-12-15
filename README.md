@@ -57,7 +57,7 @@ A new conversation (group create, or a direct create that did not exist yet) wri
 
 The `message.created` outbox row has `aggregate_id` = the conversation ID and, as payload, `MessageCreatedDataSchema`:
 `{"message": {...}, "recipient_user_ids": [all active members, including the sender], "conversation_type": "direct"|"group",
-"conversation_title": str|null}`.
+"conversation_title": str|null, "sender_name": str|null (the token's name claim)}`.
 
 ## Relay
 

@@ -104,7 +104,10 @@ def test_outbox_payload_has_message_and_recipients(app, client, as_user, make_gr
     assert event.event_type == "message.created"
     assert str(event.aggregate_id) == group["id"]
     assert event.published_at is None
-    assert set(event.payload) == {"message", "recipient_user_ids", "conversation_type", "conversation_title"}
+    assert set(event.payload) == {
+        "message", "recipient_user_ids", "sender_name", "conversation_type", "conversation_title"
+    }
+    assert event.payload["sender_name"] == "Anna Andersson"  # the default test token's name claim
     assert event.payload["conversation_type"] == "group"
     assert event.payload["conversation_title"] == "Team"
     assert set(event.payload["recipient_user_ids"]) == {str(ANNA), str(BOB), str(CECILIA)}
@@ -189,3 +192,37 @@ def test_concurrent_sends_get_unique_consecutive_seq(app, as_user, make_group):
         from app.models import Conversation
 
         assert db.session.scalar(select(Conversation.last_seq)) == 20
+
+
+def test_sender_name_comes_from_the_token_not_the_request(app, client, auth_header, make_group):
+    group = make_group(owner=ANNA, members=(BOB,))
+    headers = auth_header(sub=str(BOB), name="Bob Berg", preferred_username="bob")
+    url = f"{BASE}/{group['id']}/messages"
+
+    rejected = client.post(
+        url, json={"client_msg_id": str(uuid.uuid4()), "body": "hi", "sender_name": "Your Bank"}, headers=headers
+    )
+    assert rejected.status_code == 422  # a name in the body is an unknown field
+    assert outbox_rows(app) == []
+
+    client.post(
+        url,
+        json={"client_msg_id": str(uuid.uuid4()), "body": "hi"},
+        headers={**headers, "X-Sender-Name": "Your Bank"},  # ignored
+    )
+    (event,) = outbox_rows(app)
+    assert event.payload["sender_name"] == "Bob Berg"
+
+
+def test_sender_name_falls_back_to_the_username_and_then_none(app, client, auth_header, make_group):
+    group = make_group(owner=ANNA, members=(BOB,))
+    for sender, claims in ((ANNA, {"name": None}), (BOB, {"name": None, "preferred_username": None})):
+        client.post(
+            f"{BASE}/{group['id']}/messages",
+            json={"client_msg_id": str(uuid.uuid4()), "body": "hi"},
+            headers=auth_header(sub=str(sender), **claims),
+        )
+
+    first, second = outbox_rows(app)
+    assert first.payload["sender_name"] == "anna"  # the default token's preferred_username
+    assert second.payload["sender_name"] is None

@@ -298,6 +298,7 @@ class ConversationSchema(Schema):
 class MessageCreatedDataSchema(Schema):
     message = fields.Nested(MessageMetaSchema, required=True)
     recipient_user_ids = fields.List(fields.UUID(), required=True)  # active members, the sender included
+    sender_name = fields.String(allow_none=True)  # from the sender's token; None when it has no usable name
     conversation_type = fields.String(required=True)  # direct or group
     conversation_title = fields.String(allow_none=True)  # None for a direct conversation
 
